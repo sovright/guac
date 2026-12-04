@@ -13,7 +13,9 @@ use crate::Error;
 
 pub(crate) const NO_ENDORSEMENT: u16 = 1;
 pub(crate) const EC_IHAT: u16 = 2;
+pub(crate) const VOLE_IHAT: u16 = 3;
 pub(crate) const ACT: u16 = 1;
+pub(crate) const VOLE_ACT: u16 = 2;
 /// Local input limit, checked before copying message payloads.
 pub const MAX_MESSAGE_BYTES: usize = 128 * 1024;
 
@@ -42,7 +44,7 @@ pub(crate) fn put_vector(out: &mut Vec<u8>, value: &[u8]) {
 }
 
 /// SHA-256 of the canonical `type || vector(payload)` challenge encoding.
-fn canonical_digest(kind: u16, payload: &[u8]) -> [u8; 32] {
+pub(crate) fn canonical_digest(kind: u16, payload: &[u8]) -> [u8; 32] {
     let mut out = kind.to_be_bytes().to_vec();
     put_vector(&mut out, payload);
     digest(&out)
@@ -59,7 +61,7 @@ pub(crate) fn check_type(value: u16, supported: &[u16]) -> Result<u16, Error> {
     Ok(value)
 }
 
-fn bounded(bytes: &[u8]) -> Result<Vec<u8>, Error> {
+pub(crate) fn bounded(bytes: &[u8]) -> Result<Vec<u8>, Error> {
     if bytes.len() > MAX_MESSAGE_BYTES {
         return Err(Error::Malformed);
     }

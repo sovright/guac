@@ -9,10 +9,11 @@ mod config;
 mod error;
 pub mod http;
 mod moderator;
+pub mod pq;
 pub mod protocol;
 pub mod storage;
 
-pub use {act, ec_ihat, url, zeroize};
+pub use {act, ec_ihat, url, vole_in_rust, zeroize};
 #[cfg(feature = "browser")]
 pub use {js_sys, wasm_bindgen};
 

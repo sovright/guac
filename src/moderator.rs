@@ -45,8 +45,8 @@ impl PresentationOutcome {
 #[must_use]
 pub struct Issuance {
     /// The endorsement nullifier and the issuance epoch it was verified under.
-    replay: Option<([u8; 32], Vec<u8>)>,
-    response: CredentialResponse,
+    pub(crate) replay: Option<([u8; 32], Vec<u8>)>,
+    pub(crate) response: CredentialResponse,
 }
 
 impl Issuance {
@@ -67,8 +67,8 @@ impl Issuance {
 /// under `nullifier` succeeds; otherwise answer from the existing record.
 #[must_use]
 pub struct Acceptance {
-    nullifier: [u8; 32],
-    record: PresentationRecord,
+    pub(crate) nullifier: [u8; 32],
+    pub(crate) record: PresentationRecord,
 }
 
 impl Acceptance {
