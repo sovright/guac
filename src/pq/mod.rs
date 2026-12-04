@@ -6,6 +6,16 @@
 //! and shared policy/outcome types ([`crate::UpdatePolicy`],
 //! [`crate::PresentationOutcome`], [`crate::Acceptance`], [`crate::Issuance`])
 //! are reused directly from the root crate.
+//!
+//! A VOLE-ACT presentation is bound to its [`crate::protocol::CredentialChallenge`]:
+//! the client passes the challenge digest to the spend proof as its VOLEitH
+//! message, and [`PqModerator`] verifies against the challenge it recomputes
+//! from `cost`, `allowance` and `binding`. A request-bound challenge (non-empty
+//! `binding`) verifies in its 30-second window and the next one, as on the EC
+//! path; an empty `binding` gives the window-free, policy-scoped challenge.
+//! Presentations made before this binding (spend proofs without a message) do
+//! not verify, and there is no fallback for them. A retained record is still
+//! looked up before any of this, so a resend is `Recovered` as before.
 
 mod anchor;
 mod client;

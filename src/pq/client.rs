@@ -250,7 +250,13 @@ fn present(
     let mut seed = Zeroizing::new([0u8; act::SEED_BYTES]);
     getrandom::fill(&mut *seed).map_err(|_| Error::Entropy)?;
     let res = token
-        .spend_request_with_seed(&config.key, challenge.cost, &config.act_ctx(), &seed)
+        .spend_request_with_seed(
+            &config.key,
+            challenge.cost,
+            &config.act_ctx(),
+            &challenge.digest(),
+            &seed,
+        )
         .map_err(|msg| {
             if msg.contains("balance") || msg.contains("change") {
                 Error::Amount

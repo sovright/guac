@@ -317,7 +317,16 @@ impl PqModerator {
         binding: &[u8],
         now: u64,
     ) -> Result<CredentialChallenge, Error> {
-        let window = now / CHALLENGE_WINDOW_SECONDS;
+        Ok(self.challenge_for(cost, allowance, binding, now / CHALLENGE_WINDOW_SECONDS))
+    }
+
+    fn challenge_for(
+        &self,
+        cost: u64,
+        allowance: u64,
+        binding: &[u8],
+        window: u64,
+    ) -> CredentialChallenge {
         let request_context = if binding.is_empty() {
             Vec::new()
         } else {
@@ -327,12 +336,12 @@ impl PqModerator {
             )
             .to_vec()
         };
-        Ok(CredentialChallenge {
+        CredentialChallenge {
             cost,
             allowance,
             context: self.config.context.clone(),
             request_context,
-        })
+        }
     }
 
     /// Extracts the domain-separated 32-byte store key for a presentation's nullifier.
@@ -353,26 +362,33 @@ impl PqModerator {
         reader.rest().try_into().map_err(|_| Error::Malformed)
     }
 
-    /// Verifies a VOLE-ACT presentation and prepares the update without recording it.
+    /// Verifies a VOLE-ACT presentation against the challenge recomputed from
+    /// `cost`, `allowance` and `binding`, and prepares the update without
+    /// recording it. The spend proof is bound to that challenge's digest.
+    ///
+    /// Request-bound presentations are tried against the current window, then
+    /// the previous one; a boundary-straddling presentation costs two verifies.
     pub fn verify(
         &self,
         presentation: &CredentialPresentation,
         cost: u64,
         allowance: u64,
-        _binding: &[u8],
+        binding: &[u8],
         policy: UpdatePolicy,
         now: u64,
     ) -> Result<Acceptance, Error> {
         let spend = self.spend(presentation)?;
-        self.accept(presentation, spend, cost, allowance, policy, now)
+        self.accept(presentation, spend, cost, allowance, binding, policy, now)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn accept(
         &self,
         presentation: &CredentialPresentation,
         spend: &act::SpendRequest,
         cost: u64,
         allowance: u64,
+        binding: &[u8],
         policy: UpdatePolicy,
         now: u64,
     ) -> Result<Acceptance, Error> {
@@ -384,12 +400,25 @@ impl PqModerator {
         {
             return Err(Error::Amount);
         }
-        let verified = act::verify_spend(
-            self.key.expanded_public_key(),
-            spend,
-            &self.config.act_ctx(),
-        )
-        .ok_or_else(|| Error::Credential("invalid VOLE-ACT spend proof".into()))?;
+        let window = now / CHALLENGE_WINDOW_SECONDS;
+        let windows: &[u64] = if binding.is_empty() || window == 0 {
+            &[window]
+        } else {
+            &[window, window - 1]
+        };
+        let ctx = self.config.act_ctx();
+        let verified = windows
+            .iter()
+            .find_map(|window| {
+                let challenge = self.challenge_for(cost, allowance, binding, *window);
+                act::verify_spend(
+                    self.key.expanded_public_key(),
+                    spend,
+                    &ctx,
+                    &challenge.digest(),
+                )
+            })
+            .ok_or_else(|| Error::Credential("invalid VOLE-ACT spend proof".into()))?;
 
         let nullifier = nullifier_store_key(ACT_NF_DOMAIN, &verified.nf());
         let response = match policy {
@@ -419,7 +448,7 @@ impl PqModerator {
         presentation: &CredentialPresentation,
         cost: u64,
         allowance: u64,
-        _binding: &[u8],
+        binding: &[u8],
         policy: UpdatePolicy,
         now: u64,
     ) -> Result<PresentationOutcome, Error> {
@@ -428,7 +457,8 @@ impl PqModerator {
         let existing = match store.presentation(&nullifier)? {
             Some(existing) => existing,
             None => {
-                let acceptance = self.accept(presentation, spend, cost, allowance, policy, now)?;
+                let acceptance =
+                    self.accept(presentation, spend, cost, allowance, binding, policy, now)?;
                 match store.insert_presentation(acceptance.nullifier, &acceptance.record)? {
                     None => return Ok(PresentationOutcome::Accepted(acceptance.record.update)),
                     Some(existing) => existing,
