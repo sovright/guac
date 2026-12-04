@@ -98,9 +98,11 @@ fn unbound_presentation_does_not_verify_under_a_binding() {
 }
 
 #[test]
-fn changed_challenge_fields_are_rejected() {
+fn changed_allowance_is_rejected() {
+    // The challenge offered an allowance of 2; the Moderator checks against 0.
+    // The spend proof carries no allowance, so only the challenge digest
+    // catches this.
     let m = moderator();
-    // Allowance: the challenge offered 2, the Moderator now checks against 0.
     let p = present(&m, &m.presentation_challenge(3, 2, OPERATION, NOW).unwrap());
     assert!(
         m.verify(
@@ -124,25 +126,48 @@ fn changed_challenge_fields_are_rejected() {
         ),
         Err(Error::Credential(_))
     ));
-    // Cost is also checked against the spend amount before the proof.
+}
+
+#[test]
+fn cost_other_than_the_spend_amount_is_a_mismatch() {
+    // The spend amount is public and compared with `cost` before the proof is
+    // checked, with or without challenge binding.
+    let m = moderator();
+    let p = bound(&m, OPERATION, NOW);
     assert!(matches!(
         m.verify(
             p.presentation(),
             2,
-            2,
+            0,
             OPERATION,
             UpdatePolicy::Consume,
             NOW
         ),
         Err(Error::Mismatch)
     ));
+    assert!(matches!(
+        m.verify(
+            p.presentation(),
+            4,
+            0,
+            OPERATION,
+            UpdatePolicy::Consume,
+            NOW
+        ),
+        Err(Error::Mismatch)
+    ));
+}
 
-    // A client that rewrites request_context, or a Moderator with another
-    // credential context, does not get the presentation accepted.
+#[test]
+fn client_rewritten_request_context_is_rejected() {
+    // The client presents under a challenge whose request_context it changed;
+    // the Moderator recomputes the real one from the binding.
+    let m = moderator();
     let challenge = m.presentation_challenge(3, 0, OPERATION, NOW).unwrap();
     let mut bytes = challenge.to_bytes();
     *bytes.last_mut().unwrap() ^= 1;
     let forged = CredentialChallenge::from_bytes(&bytes).unwrap();
+    assert_ne!(forged, challenge);
     let p = present(&m, &forged);
     assert!(rejected(verify(&m, p.presentation(), OPERATION, NOW)));
 }
