@@ -9,7 +9,9 @@ use zeroize::Zeroizing;
 use crate::{
     Acceptance, Error, Issuance, PresentationOutcome, UpdatePolicy,
     moderator::CHALLENGE_WINDOW_SECONDS,
-    pq::{PqAnchorSet, PqEndorsementPolicy, PqModeratorConfig, nullifier_store_key},
+    pq::{
+        PqAnchorSet, PqEndorsementPolicy, PqModeratorConfig, challenge_digest, nullifier_store_key,
+    },
     protocol::{
         CredentialChallenge, CredentialPresentation, CredentialResponse, CredentialUpdate,
         NO_ENDORSEMENT, Reader, RecoveryHandle, VOLE_IHAT, bounded, canonical_digest, check_type,
@@ -364,7 +366,8 @@ impl PqModerator {
 
     /// Verifies a VOLE-ACT presentation against the challenge recomputed from
     /// `cost`, `allowance` and `binding`, and prepares the update without
-    /// recording it. The spend proof is bound to that challenge's digest.
+    /// recording it. The spend proof is bound to SHA-256 of that challenge's
+    /// encoding (see the module documentation).
     ///
     /// Request-bound presentations are tried against the current window, then
     /// the previous one; a boundary-straddling presentation costs two verifies.
@@ -415,7 +418,7 @@ impl PqModerator {
                     self.key.expanded_public_key(),
                     spend,
                     &ctx,
-                    &challenge.digest(),
+                    &challenge_digest(&challenge),
                 )
             })
             .ok_or_else(|| Error::Credential("invalid VOLE-ACT spend proof".into()))?;

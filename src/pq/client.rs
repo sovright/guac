@@ -7,8 +7,8 @@ use crate::{
     Error,
     pq::{
         MAX_PQ_GRANT_COUNT, PqAnchorConfig, PqCredentialRequest, PqEndorsementPolicy,
-        PqModeratorChallenge, PqModeratorConfig, moderator::ACT_NF_DOMAIN, nullifier_store_key,
-        pq_secret_envelope, read_pq_secret,
+        PqModeratorChallenge, PqModeratorConfig, challenge_digest, moderator::ACT_NF_DOMAIN,
+        nullifier_store_key, pq_secret_envelope, read_pq_secret,
     },
     protocol::{
         CredentialChallenge, CredentialPresentation, CredentialResponse, CredentialUpdate,
@@ -254,7 +254,7 @@ fn present(
             &config.key,
             challenge.cost,
             &config.act_ctx(),
-            &challenge.digest(),
+            &challenge_digest(challenge),
             &seed,
         )
         .map_err(|msg| {
@@ -536,3 +536,121 @@ redacted_debug!(
     PqPendingIssuance,
     PqPendingPresentation
 );
+
+#[cfg(test)]
+mod tests {
+    use sha2::{Digest, Sha256};
+    use url::Url;
+
+    use super::*;
+    use crate::{UpdatePolicy, pq::PqModerator, storage::MemoryStore};
+
+    const NOW: u64 = 1_700_000_000;
+
+    fn moderator() -> PqModerator {
+        PqModerator::generate(
+            Url::parse("https://digest.example/pq").unwrap(),
+            b"digest-service".to_vec(),
+            PqEndorsementPolicy::NotRequired,
+        )
+        .unwrap()
+    }
+
+    fn credential(m: &PqModerator) -> PqCredential {
+        let redemption = m.redemption_challenge(NOW).unwrap();
+        let (req, pending) = PqClient
+            .request_credential(
+                PqIssuanceInput::WithoutEndorsement,
+                10,
+                m.configuration(),
+                &redemption,
+            )
+            .unwrap();
+        pending
+            .finish(&m.issue(&MemoryStore::default(), &req, 10, NOW).unwrap())
+            .unwrap()
+    }
+
+    /// `present`, with the spend proof's VOLEitH message chosen by the caller.
+    fn present_with_message(
+        credential: &PqCredential,
+        challenge: &CredentialChallenge,
+        msg: &[u8],
+    ) -> CredentialPresentation {
+        let config = &credential.config;
+        let token = act::Token::from_bytes(&credential.token.to_bytes()).unwrap();
+        let res = token
+            .spend_request_with_seed(
+                &config.key,
+                challenge.cost,
+                &config.act_ctx(),
+                msg,
+                &[7; act::SEED_BYTES],
+            )
+            .unwrap();
+        let mut body = config.key_id.to_vec();
+        body.extend_from_slice(res.request.as_slice());
+        CredentialPresentation { body }
+    }
+
+    #[test]
+    fn pq_digest_is_sha256_of_the_challenge_octets() {
+        let challenge = CredentialChallenge {
+            cost: 3,
+            allowance: 0,
+            context: b"guac-pq-kat".to_vec(),
+            request_context: vec![0xaa; 32],
+        };
+        let expected: [u8; 32] = Sha256::digest(challenge.to_bytes()).into();
+        assert_eq!(challenge_digest(&challenge), expected);
+        // Independent vectors (Python hashlib over the encoding by hand).
+        assert_eq!(
+            hex::encode(challenge_digest(&challenge)),
+            "08919b570da8740ad51cd42059e0a90520046c843198d05fef2fd437a846b4b8"
+        );
+        // The EC digest is unchanged: SHA-256(0x0001 || vector(challenge)).
+        assert_eq!(
+            hex::encode(challenge.digest()),
+            "a584e965c5c8cc5687ab569f4396ec6f13beeb2d97c9b76098b538bcf7b9779a"
+        );
+    }
+
+    #[test]
+    fn ec_labelled_digest_is_rejected_by_pq_verification() {
+        let m = moderator();
+        for binding in [&b"GET /a"[..], b""] {
+            let challenge = m.presentation_challenge(3, 0, binding, NOW).unwrap();
+            let ec = present_with_message(&credential(&m), &challenge, &challenge.digest());
+            assert!(matches!(
+                m.verify(&ec, 3, 0, binding, UpdatePolicy::Consume, NOW),
+                Err(Error::Credential(_))
+            ));
+            // The same construction with the PQ digest verifies, so the
+            // rejection above is the digest and not the helper.
+            let pq =
+                present_with_message(&credential(&m), &challenge, &challenge_digest(&challenge));
+            assert!(
+                m.verify(&pq, 3, 0, binding, UpdatePolicy::Consume, NOW)
+                    .is_ok()
+            );
+        }
+    }
+
+    #[test]
+    fn client_presentations_use_the_pq_digest() {
+        let m = moderator();
+        let challenge = m.presentation_challenge(3, 0, b"GET /a", NOW).unwrap();
+        let pending = PqClient.present(credential(&m), &challenge).unwrap();
+        assert!(
+            m.verify(
+                pending.presentation(),
+                3,
+                0,
+                b"GET /a",
+                UpdatePolicy::Consume,
+                NOW
+            )
+            .is_ok()
+        );
+    }
+}
