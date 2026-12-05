@@ -1316,7 +1316,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "vole-in-rust"
 version = "0.1.0"
-source = "git+https://github.com/sovright/vole_in_rust?rev=7e090b099719278dc839e694b3cb9c3f064b0eb6#7e090b099719278dc839e694b3cb9c3f064b0eb6"
+source = "git+https://github.com/sovright/vole_in_rust?rev=91585686bb1fb947dd2ee566eb57a0abc873c2db#91585686bb1fb947dd2ee566eb57a0abc873c2db"
 dependencies = [
  "aes",
  "getrandom 0.2.17",
