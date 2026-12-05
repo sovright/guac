@@ -17,7 +17,7 @@ default-members = ["."]
 resolver = "3"
 
 [features]
-browser = ["act/wasm_js", "ec_ihat/wasm_js", "getrandom/wasm_js", "dep:wasm-bindgen", "dep:js-sys"]
+browser = ["act/wasm_js", "ec_ihat/wasm_js", "getrandom/wasm_js", "vole_in_rust/wasm_js", "dep:wasm-bindgen", "dep:js-sys"]
 
 [dependencies]
 act = { package = "act-rs", git = "https://github.com/Moderation-of-unLinkable-Endorsements/act-rs", rev = "f1bd64b90408677662bb9f96915d8dc0e58e1ad6" }
