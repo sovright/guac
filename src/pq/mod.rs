@@ -6,6 +6,19 @@
 //! and shared policy/outcome types ([`crate::UpdatePolicy`],
 //! [`crate::PresentationOutcome`], [`crate::Acceptance`], [`crate::Issuance`])
 //! are reused directly from the root crate.
+//!
+//! A VOLE-ACT presentation is bound to its [`crate::protocol::CredentialChallenge`]:
+//! the client passes SHA-256 of the encoded challenge, with no type prefix, to
+//! the spend proof as its VOLEitH message (MOLE protocols, EC-ACT Challenge
+//! Binding, `ctx_spend`). [`PqModerator`] verifies against the challenge it
+//! recomputes from `cost`, `allowance` and `binding`. The EC path still binds
+//! `SHA-256(uint16 type || vector(challenge))`; a presentation made with that
+//! digest does not verify here. A request-bound challenge (non-empty
+//! `binding`) verifies in its 30-second window and the next one, as on the EC
+//! path; an empty `binding` gives the window-free, policy-scoped challenge.
+//! Presentations made before this binding (spend proofs without a message) do
+//! not verify, and there is no fallback for them. A retained record is still
+//! looked up before any of this, so a resend is `Recovered` as before.
 
 mod anchor;
 mod client;
@@ -17,7 +30,9 @@ use zeroize::Zeroizing;
 
 use crate::{
     Error,
-    protocol::{Reader, VECTOR_PREFIX, VOLE_ACT, VOLE_IHAT, put_vector},
+    protocol::{
+        CredentialChallenge, Reader, VECTOR_PREFIX, VOLE_ACT, VOLE_IHAT, digest, put_vector,
+    },
 };
 
 pub use anchor::PqAnchor;
@@ -27,6 +42,15 @@ pub use client::{
 };
 pub use config::{PqAnchorConfig, PqAnchorSet, PqEndorsementPolicy, PqModeratorConfig};
 pub use moderator::{PqCredentialRequest, PqModerator, PqModeratorChallenge};
+
+/// The VOLEitH message a VOLE-ACT spend proof is bound to: SHA-256 over the
+/// encoded challenge octets, with no type prefix (MOLE protocols, EC-ACT
+/// Challenge Binding, `ctx_spend`, internet-drafts main 40f51cc). The client
+/// and [`PqModerator`] both use this. The EC path keeps
+/// `CredentialChallenge::digest`, which also covers the ACT type.
+pub(crate) fn challenge_digest(challenge: &CredentialChallenge) -> [u8; 32] {
+    digest(&challenge.to_bytes())
+}
 
 /// Endorsement protocol type for unbound VOLE-IHAT.
 pub const VOLE_IHAT_TYPE: u16 = VOLE_IHAT;

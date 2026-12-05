@@ -23,8 +23,8 @@ fn pq_full_lifecycle_with_two_anchors_and_recovery() {
 
     let anchor1 = PqAnchor::generate(epoch.clone()).unwrap();
     let anchor2 = PqAnchor::generate(epoch).unwrap();
-    let set = PqAnchorSet::from_configs(&[anchor1.configuration(), anchor2.configuration()])
-        .unwrap();
+    let set =
+        PqAnchorSet::from_configs(&[anchor1.configuration(), anchor2.configuration()]).unwrap();
 
     let moderator = PqModerator::generate(
         url("https://mod.example/pq"),
@@ -360,7 +360,13 @@ fn pq_storage_round_trips_and_error_handling() {
 
     // After retention expires, recovery returns Error::Replay
     assert!(matches!(
-        moderator.recover(&store, &PqPendingPresentation::from_storage_bytes(&saved_pres, moderator.configuration()).unwrap().recovery_handle(), now + 120),
+        moderator.recover(
+            &store,
+            &PqPendingPresentation::from_storage_bytes(&saved_pres, moderator.configuration())
+                .unwrap()
+                .recovery_handle(),
+            now + 120
+        ),
         Err(Error::Replay)
     ));
 }

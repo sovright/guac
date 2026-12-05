@@ -8,8 +8,8 @@ use std::{num::NonZeroU16, time::Instant};
 use guac::{
     Error, PresentationOutcome, UpdatePolicy,
     pq::{
-        PqAnchor, PqAnchorSet, PqClient, PqCredentialOutcome, PqEndorsementPolicy,
-        PqIssuanceInput, PqModerator,
+        PqAnchor, PqAnchorSet, PqClient, PqCredentialOutcome, PqEndorsementPolicy, PqIssuanceInput,
+        PqModerator,
     },
     storage::MemoryStore,
 };
@@ -102,7 +102,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         panic!("expected replacement credential");
     };
     assert_eq!(credential.balance(), 8);
-    println!("5. Recovery verified; replacement balance = {}", credential.balance());
+    println!(
+        "5. Recovery verified; replacement balance = {}",
+        credential.balance()
+    );
 
     // 6. Present #2: spend 4 credits and consume the credential chain.
     let t = Instant::now();
