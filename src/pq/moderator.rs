@@ -426,9 +426,11 @@ impl PqModerator {
         let nullifier = nullifier_store_key(ACT_NF_DOMAIN, &verified.nf());
         let response = match policy {
             UpdatePolicy::Consume => None,
-            UpdatePolicy::ReturnCredits(amount) => {
-                Some(act::issue_refund(&self.key, verified, amount).response.to_vec())
-            }
+            UpdatePolicy::ReturnCredits(amount) => Some(
+                act::issue_refund(&self.key, verified, amount)
+                    .response
+                    .to_vec(),
+            ),
         };
         let expires_at = now
             .checked_add(self.config.retention)

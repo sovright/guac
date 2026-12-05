@@ -212,9 +212,8 @@ fn request(
 
     let mut seed = Zeroizing::new([0u8; act::SEED_BYTES]);
     getrandom::fill(&mut *seed).map_err(|_| Error::Entropy)?;
-    let act_res =
-        act::issue_request_with_seed(initial_credits, &configuration.act_ctx(), &seed)
-            .map_err(|msg| Error::Credential(msg.into()))?;
+    let act_res = act::issue_request_with_seed(initial_credits, &configuration.act_ctx(), &seed)
+        .map_err(|msg| Error::Credential(msg.into()))?;
 
     let mut issuance = vec![configuration.key_id[31]];
     put_vector(&mut issuance, &configuration.context);
@@ -292,7 +291,8 @@ impl PqPendingGrant {
             .into_iter()
             .zip(preimages)
             .map(|(pending, raw)| {
-                let preimage: &ihat::IssueResponse = raw.try_into().map_err(|_| Error::Malformed)?;
+                let preimage: &ihat::IssueResponse =
+                    raw.try_into().map_err(|_| Error::Malformed)?;
                 let token = pending
                     .finalize_issue(&self.config.key, preimage)
                     .ok_or_else(|| {
@@ -317,10 +317,7 @@ impl PqPendingGrant {
         pq_secret_envelope(5, VOLE_IHAT, self.config.fingerprint(), &payload)
     }
 
-    pub fn from_storage_bytes(
-        bytes: &[u8],
-        configuration: &PqAnchorConfig,
-    ) -> Result<Self, Error> {
+    pub fn from_storage_bytes(bytes: &[u8], configuration: &PqAnchorConfig) -> Result<Self, Error> {
         let mut reader = Reader::trusted(read_pq_secret(
             bytes,
             5,
@@ -354,10 +351,7 @@ impl PqEndorsement {
         pq_secret_envelope(3, VOLE_IHAT, self.config.fingerprint(), &*bytes)
     }
 
-    pub fn from_storage_bytes(
-        bytes: &[u8],
-        configuration: &PqAnchorConfig,
-    ) -> Result<Self, Error> {
+    pub fn from_storage_bytes(bytes: &[u8], configuration: &PqAnchorConfig) -> Result<Self, Error> {
         let payload = read_pq_secret(bytes, 3, VOLE_IHAT, configuration.fingerprint())?;
         let token = ihat::UnboundToken::from_bytes(payload).ok_or(Error::Malformed)?;
         if !token.verify(&configuration.key, &configuration.ctx_iss()) {
@@ -382,7 +376,9 @@ impl PqPendingIssuance {
         let token = self
             .state
             .finalize_issue(&self.config.key, preimage)
-            .ok_or_else(|| Error::Credential("invalid Moderator VOLE-ACT issuance response".into()))?;
+            .ok_or_else(|| {
+                Error::Credential("invalid Moderator VOLE-ACT issuance response".into())
+            })?;
         Ok(PqCredential {
             config: self.config,
             token: Box::new(token),
