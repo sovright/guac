@@ -19,6 +19,15 @@
 //! Presentations made before this binding (spend proofs without a message) do
 //! not verify, and there is no fallback for them. A retained record is still
 //! looked up before any of this, so a resend is `Recovered` as before.
+//!
+//! [`PqModerator::settle`] is a proposal outside the drafts. A request-bound
+//! presentation whose challenge expired before a result was recorded is
+//! rejected, and the Client can neither finish its pending presentation nor
+//! spend the credential again (MOLE protocols, EC-ACT Client State). `settle`
+//! verifies such a presentation against an earlier window and records a
+//! refund of its cost under the nullifier without authorizing the operation,
+//! so the existing pending presentation finishes into a credential with the
+//! spent balance.
 
 mod anchor;
 mod client;
@@ -41,7 +50,7 @@ pub use client::{
     PqPendingIssuance, PqPendingPresentation, PqPresentError, PqRequestError, PqUpdateError,
 };
 pub use config::{PqAnchorConfig, PqAnchorSet, PqEndorsementPolicy, PqModeratorConfig};
-pub use moderator::{PqCredentialRequest, PqModerator, PqModeratorChallenge};
+pub use moderator::{PqCredentialRequest, PqModerator, PqModeratorChallenge, PqSettlement};
 
 /// The VOLEitH message a VOLE-ACT spend proof is bound to: SHA-256 over the
 /// encoded challenge octets, with no type prefix (MOLE protocols, EC-ACT
