@@ -51,6 +51,21 @@ impl PqModeratorChallenge {
     }
 }
 
+/// What [`PqModerator::settle`] did. No variant authorizes the protected
+/// operation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[must_use]
+pub enum PqSettlement {
+    /// This call recorded a refund of the credits the presentation spends.
+    Settled(CredentialUpdate),
+    /// A result was already recorded for this byte-identical presentation,
+    /// by an acceptance or by an earlier settlement.
+    Recovered(CredentialUpdate),
+    /// Nothing was recorded: the presentation verifies under a challenge that
+    /// [`PqModerator::process`] still accepts at `now`.
+    Acceptable,
+}
+
 /// A VOLE-IHAT redemption (optional) and VOLE-ACT issuance request carried together.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PqCredentialRequest {
@@ -478,6 +493,99 @@ impl PqModerator {
         }
     }
 
+    /// Settles a presentation that [`Self::process`] no longer accepts because
+    /// its request-bound challenge expired before a result was recorded: it
+    /// records a refund of the credits the presentation spends and authorizes
+    /// nothing. **Not in the MOLE drafts**, which reject such a presentation
+    /// and record nothing for it (MOLE protocols, EC-ACT Spending and Refunds,
+    /// step 2).
+    ///
+    /// The nullifier is looked up first, as in `process`: a result recorded for
+    /// the byte-identical presentation, by an acceptance or a settlement, is
+    /// returned as [`PqSettlement::Recovered`], so the Client resends the same
+    /// pending presentation whether its challenge expired or its answer was
+    /// lost. A presentation that `process` would accept at `now` is left
+    /// unrecorded ([`PqSettlement::Acceptable`]). Otherwise it is verified
+    /// against the challenge this Moderator issued for `cost`, `allowance` and
+    /// `binding` in each earlier window back to the one holding
+    /// `issued_since`. That is one spend verification per window, and the
+    /// caller bounds the work through `issued_since`. The refund equals `cost`,
+    /// which leaves the replacement credential with the balance of the spent
+    /// one. It is recorded under the nullifier with the same atomic insert as
+    /// an acceptance, so a racing acceptance or settlement leaves one record,
+    /// and the loser recovers it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn settle(
+        &self,
+        store: &impl Store,
+        presentation: &CredentialPresentation,
+        cost: u64,
+        allowance: u64,
+        binding: &[u8],
+        issued_since: u64,
+        now: u64,
+    ) -> Result<PqSettlement, Error> {
+        let spend = self.spend(presentation)?;
+        let nullifier = nullifier_store_key(ACT_NF_DOMAIN, &act::spend_request_nullifier(spend));
+        if let Some(existing) = store.presentation(&nullifier)? {
+            return settled_before(existing, presentation, now);
+        }
+        if act::spend_request_amount(spend) != cost {
+            return Err(Error::Mismatch);
+        }
+        if issued_since > now {
+            return Err(Error::Challenge);
+        }
+        let window = now / CHALLENGE_WINDOW_SECONDS;
+        let first = issued_since / CHALLENGE_WINDOW_SECONDS;
+        let ctx = self.config.act_ctx();
+        let verify = |window: u64| {
+            let challenge = self.challenge_for(cost, allowance, binding, window);
+            act::verify_spend(
+                self.key.expanded_public_key(),
+                spend,
+                &ctx,
+                &challenge_digest(&challenge),
+            )
+        };
+        // The windows `accept` tries; an empty binding has one challenge.
+        let oldest_acceptable = if binding.is_empty() {
+            window
+        } else {
+            window.saturating_sub(1)
+        };
+        if (oldest_acceptable..=window)
+            .rev()
+            .any(|w| verify(w).is_some())
+        {
+            return Ok(PqSettlement::Acceptable);
+        }
+        let verified = if binding.is_empty() {
+            None
+        } else {
+            (first..oldest_acceptable).rev().find_map(verify)
+        }
+        .ok_or_else(|| Error::Credential("invalid VOLE-ACT spend proof".into()))?;
+
+        let response = act::issue_refund(&self.key, verified, cost)
+            .response
+            .to_vec();
+        let expires_at = now
+            .checked_add(self.config.retention)
+            .ok_or(Error::Configuration("retention overflow"))?;
+        let record = PresentationRecord {
+            digest: digest(&presentation.body),
+            expires_at,
+            update: CredentialUpdate {
+                response: Some(response),
+            },
+        };
+        match store.insert_presentation(nullifier, &record)? {
+            None => Ok(PqSettlement::Settled(record.update)),
+            Some(existing) => settled_before(existing, presentation, now),
+        }
+    }
+
     /// Lookup-only recovery by [`RecoveryHandle`].
     pub fn recover(
         &self,
@@ -501,6 +609,18 @@ impl PqModerator {
             return Err(Error::Replay);
         }
         record.recover_handle(handle, now)
+    }
+}
+
+/// A settlement that found a result already recorded under its nullifier.
+fn settled_before(
+    existing: Spent,
+    presentation: &CredentialPresentation,
+    now: u64,
+) -> Result<PqSettlement, Error> {
+    match existing {
+        Spent::Retained(record) => Ok(PqSettlement::Recovered(record.recover(presentation, now)?)),
+        Spent::Expired => Err(Error::Replay),
     }
 }
 
